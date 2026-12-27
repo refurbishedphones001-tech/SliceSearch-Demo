@@ -1,0 +1,59 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>SliceSearch • Demo deck</title>
+<style>
+*{box-sizing:border-box}html{scroll-snap-type:y mandatory}body{margin:0;font:clamp(18px,2.3vw,34px)/1.4 system-ui;background:#143d32;color:#fff}section{min-height:100svh;scroll-snap-align:start;padding:9vw;display:flex;flex-direction:column;justify-content:center}section:nth-child(even){background:#eff6ec;color:#143d32}h1{font-size:clamp(38px,6vw,94px);line-height:1.04;letter-spacing:-.05em;margin:.55em 0}b{font:600 .65em monospace;letter-spacing:.12em}p{max-width:36em;margin:.4em 0}span{color:#b8f79c}a{color:inherit}small{font-size:.6em;margin-top:2em}meter{width:100%} @media print{section{break-after:page;min-height:95vh;color:black}span{color:green}}
+</style>
+<script>
+const rootTheme=document.documentElement;
+function paintTheme(t){rootTheme.dataset.theme=t;const btn=document.getElementById('switchTheme');if(btn){btn.innerHTML=(t==='dark'?'☀ &nbsp;Light mode':'☾ &nbsp;Dark mode');btn.setAttribute('aria-pressed',String(t==='dark'))}}
+function toggleTheme(){paintTheme(rootTheme.dataset.theme==='dark'?'light':'dark');try{localStorage.setItem('slice-theme',rootTheme.dataset.theme)}catch{}}
+const systemTheme=matchMedia('(prefers-color-scheme: dark)');
+function autoTheme(){let t;try{t=localStorage.getItem('slice-theme')}catch{}paintTheme(t||'dark')}
+autoTheme();systemTheme.addEventListener('change',autoTheme);window.addEventListener('storage',autoTheme);window.addEventListener('pageshow',autoTheme);document.addEventListener('DOMContentLoaded',autoTheme)
+</script><style>
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,900;1,900&family=IBM+Plex+Mono:wght@400;600&display=swap');
+:root{color-scheme:light;--bg:#f7f8f4;--ink:#1d2d28;--paper:white;--muted:#536759;--edge:#dce4da;--sage:#e9efdf;--accent:#496936;--green:#102d26;--lime:#d6f27a}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101713;--ink:#e4ece6;--paper:#18221c;--muted:#afc1b3;--edge:#35483b;--sage:#202d24;--accent:#b8d18a}
+body{background:var(--bg);color:var(--ink);font-family:'DM Sans',system-ui,sans-serif}
+h1,b,strong{font-family:Manrope,system-ui,sans-serif}
+#switchTheme{cursor:pointer;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:40px;padding:9px 15px;font:600 13px 'DM Sans',sans-serif}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+section:nth-child(even){background:var(--sage);color:var(--ink)}section:nth-child(odd){background:var(--green);color:white}span{color:var(--lime)}#switchTheme{position:fixed;right:16px;top:16px;z-index:4}@media print{#switchTheme{display:none}body section:nth-child(n){background:white;color:black}span{color:#294626}}
+:root{--bg:#f2f0eb;--paper:#fff;--ink:#141414;--edge:#c9c6c1;--muted:#595652;--accent:#ac3800;--lime:#ff701f;--green:#0a0a0a;--sage:#e8e4de}
+:root[data-theme=dark]{--bg:#0b0b0c;--paper:#161617;--ink:#f5f3ed;--edge:#38383b;--muted:#b6b4b0;--accent:#ff8037;--lime:#ff701f;--green:#080808;--sage:#242425}
+body{font-family:Arial,sans-serif}
+h1,.brand,strong,h2{font-family:'Barlow Condensed',Impact,'Arial Narrow',sans-serif;text-transform:uppercase;font-weight:900}
+#switchTheme,button,input,select,textarea,dialog,form,article,aside,#chips button,nav a,nav button{border-radius:4px}
+#switchTheme,.tag,small,label,.hero label,header,nav a,nav button,#goal,summary,footer,.metric{font-family:'IBM Plex Mono',monospace}
+#switchTheme:hover,button:hover,select:hover,form:focus-within{border-color:var(--lime)}
+nav{background:#080808;border-right:1px solid #302f30}
+.brand{font-size:26px;font-style:italic;letter-spacing:-1px;color:white}.brand svg{color:black;border-radius:0;transform:skewX(-8deg)}
+.brand small,nav label,nav p{color:#aaa9a9;font-style:normal}
+nav a,nav button{color:#dedddd;font-size:13px}
+nav .active,nav a:hover,nav button:hover{color:#080808;background:var(--lime);font-weight:700}
+nav p{border:1px solid #343435;background:#161617;border-radius:2px}
+nav p span{color:#ff873f}
+.hero{background:#101011;border-radius:0;color:white;border:1px solid #333;clip-path:polygon(0 0,100% 0,100% calc(100% - 19px),calc(100% - 19px) 100%,0 100%);padding:25px 32px;isolation:isolate}
+.hero:before{content:'';position:absolute;inset:0;background:radial-gradient(#ffffff28 1px,transparent 1.3px) 0 0/7px 7px;mask-image:linear-gradient(105deg,transparent 25%,#000);z-index:-1}
+.hero label,.hero h1 em{color:var(--lime)}.hero h1 em{font:inherit;font-style:italic}
+.hero h1{font-size:clamp(36px,4.5vw,69px);line-height:.96;letter-spacing:-.03em;position:relative;z-index:1}
+.hero h1:after{content:attr(data-echo);position:absolute;inset:0;clip-path:polygon(0 14%,100% 14%,100% 18%,0 18%);transform:translateX(-4px);color:white}
+.hero svg{height:100%;top:0;right:0;width:35%}
+button.primary,[data-theme=dark] button.primary{background:var(--lime);color:#090909;font-weight:800}
+button.primary:hover{background:#ff924f}
+aside{background:#101011;color:white;border:1px solid #383838;border-top:4px solid var(--lime)}
+aside small,aside .tag{color:#cfcdcd}strong{font-size:54px;line-height:1.25}progress{accent-color:#ff701f}
+blockquote{border-color:var(--lime);font:600 22px/1.4 Arial,sans-serif}mark{color:black}
+small{font-size:12px}#chips button{border-radius:3px}#switchTheme{font-size:12px}
+#history{margin-top:26px;border-top:2px solid var(--ink);padding-top:12px;scroll-margin-top:15px}
+h2{font-size:32px;letter-spacing:-.02em;margin:0}#history button{font-size:13px;padding:7px 11px}
+.entry{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:16px;align-items:center;padding:15px 0;border-bottom:1px solid var(--edge)}
+.entry div{overflow-wrap:anywhere}.entry small{display:block;margin-top:4px}.metric{color:var(--accent);font-size:14px;text-align:right;font-weight:bold}
+.entry button{background:transparent}.entry button:hover{color:var(--accent)}
+#history p{font-size:14px;color:var(--muted)}#history a{color:var(--accent)}
+@media(max-width:1050px){nav{gap:8px}.brand{font-size:21px}nav a,nav button{font-size:12px}}
+@media(max-width:680px){.hero{padding:22px 16px}.hero h1{font-size:clamp(29px,8.5vw,46px)}nav{gap:3px}.brand{width:100%;margin-bottom:6px}.entry{grid-template-columns:minmax(0,1fr) auto;gap:6px}.metric{grid-row:2;grid-column:1/-1;text-align:left}.entry .metric small{display:inline;margin-left:6px}nav .active{display:flex}nav a,nav button{padding:6px 5px;font-size:11px}header{font-size:11px}}
+section:nth-child(odd){background:#090909}section:nth-child(even){background:var(--paper)}section h1{font-style:italic}section b{font:600 .65em monospace}section span{color:#ff701f}</style><button type=button id=switchTheme onclick="toggleTheme()">Dark mode</button><section><b>01 / 05　 SLICESEARCH　 ·　 HACK THE FLAME 2.0</b><h1>One question.<br><span>One cited passage.</span></h1><p>We built a search tool that lets an agent read just the part of a page it needs.</p><small>Scroll or press Page Down ↓</small></section>
+<section><b>02 / 05　 THE COST OF A LOOKUP</b><h1>How many uploads<br>per minute?</h1><p>Our sample API guide covers authentication, webhooks, storage and limits. One sentence answers the question.</p><p>“The API allows 100 uploads per minute per workspace.”</p><small>Atlas API guide · File transfers · Fictional test document</small></section>
+<section><b>03 / 05　 THE PYTHON API</b><h1>Find → Inspect → Open</h1><p>Find ranks documents. Inspect returns headings and passage IDs. Open returns one sentence with its source and section.</p><p><span>Try a changed number.</span> Our quote check flags wording that does not appear verbatim in the source.</p></section>
+<section><b>04 / 05　 RESULTS　 ·　 PYTHON KEYWORD SEARCH</b><h1>75.8–82.3% fewer tokens</h1><p>All eight queries returned their expected passage across two fictional documents.</p><p>Uploads example · 158 tokens in the guide<meter min=0 max=158 value=158></meter>30 tokens in the cited response<meter min=0 max=158 value=30></meter></p><small>cl100k_base · Full text versus /open JSON only. Excludes discovery and inspection. Independent benchmark pending.</small></section>
+<section><b>05 / 05　 LIVE DEMO</b><h1>What happens if we<br><span>change the evidence?</span></h1><p>Search for the refund window. Check the exact quote, change 14 to 40 and check again. Open the original passage to see why the second quote fails.</p><small>Next test · Unseen documents and total tokens across all three calls.</small><p><a href="index.html" onclick="if(location.protocol!=='file:')this.href='/'">Launch SliceSearch ↗</a></p></section></html>
