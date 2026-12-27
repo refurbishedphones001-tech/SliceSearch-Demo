@@ -86,7 +86,7 @@ form{position:relative;z-index:3}#suggest{position:absolute;left:0;right:0;top:c
 <path d="M-77 27 0-10 77 27 0 65Z" fill="#fff"/><path d="M-77 6 0-31 77 6 0 44Z" fill="#ff701f"/>
 <path d="M-77-16 0-53 77-16 0 22Z" fill="#faf8f3"/><path d="M-29-15 0-29 29-15 0-2Z" fill="#101010"/></g>
 <path stroke="#eee" stroke-width="3" d="M47 40H95M10 149H110M203 93H257M211 98H277"/><path stroke="#111" stroke-width="6" d="M116 62H195M179 139H262M87 122H127"/></svg></div>
-<div class=row style="margin-bottom:12px"><select id=mode aria-label="Retrieval method"><option value=internet selected>Live web · Multi-source</option><option value=search>Keyword search</option><option value=web>Wikipedia · live</option></select><small id=hint>Web queries go to Exa</small></div><style>
+<div class=row style="margin-bottom:12px"><select id=mode aria-label="Retrieval method"><option value=internet selected>Live web · Semantic</option><option value=search>Keyword search</option><option value=web>Wikipedia · live</option></select><small id=hint>Web queries go to Exa</small></div><style>
 #tray{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0}
 #attach{display:flex;align-items:center;gap:7px;padding:8px 13px;background:var(--paper);color:var(--ink);border:1px solid var(--edge);font-weight:600}
 #attach:hover,#attach:focus-visible{border-color:var(--lime)}
@@ -269,6 +269,7 @@ function webResult(query,hits){
   for(const w of unique)if(!stop.has(w)&&!keys.includes(w))freq.set(w,(freq.get(w)||0)+1)
  }
  let winner=null,within=null
+ const shortlist=[]
  for(const [pos,h] of hits.entries()){
   const src=h.full||h.text
   if(!src||hits.some(x=>x.full)&&!h.full)continue
@@ -414,18 +415,43 @@ function webResult(query,hits){
     if(intent.length&&!intent.some(([,test])=>test.test(s)))score-=9
     if(/\b(?:how tall|how high|how long|height|how far)\b/.test(q)&&/\d\s*(?:m|km|ft|mi|metres?|kilometres?|meters?|feet|miles?)\b/i.test(s))score+=17
     if(/\b(?:year|when)\b/.test(q)&&/\b\d{4}\b/.test(s)&&keys.some(w=>w.length>4&&s.toLowerCase().includes(w.slice(0,-2))))score+=8
+    const specific=uniqueAnchors.filter(x=>!title.has(x)&&x.length>3)
+    if(specific.length&&specific.some(x=>bag.has(x)))score+=12
+    if(/\b(?:who|when|what year|which year)\b/.test(q)&&/\b(?:created|founded|established|opened|launched|invented|developed|designed|written|built|completed|published|released|directed|painted|composed|born)\b/.test(q)){
+     const event=q.match(/\b(?:created|founded|established|opened|launched|invented|developed|designed|written|built|completed|published|released|directed|painted|composed|born)\b/)[0]
+     if(bag.has(event)&&(!expected||expected.test(s)))score+=34
+     else if(!bag.has(event))score-=11
+    }
+    if(/\b(?:highest|largest|longest|largest|smallest|tallest|first|fastest|deepest|unit|capital|currency|ingredient|river|ocean|sea|mountain|moon|symbol|formula|port|airport)\b/.test(q)){
+     const relation=q.match(/\b(?:highest|largest|longest|smallest|tallest|first|fastest|deepest|unit|capital|currency|ingredient|river|ocean|sea|mountain|moon|symbol|formula|port|airport)\b/)[0]
+     score+=bag.has(relation)?24:-14
+    }
+    if(/\b(?:which year|what year|when)\b/.test(q)&&!/\b\d{4}\b/.test(s))score-=25
+    if(h.focused)score+=9
+    if(h.wiki&&/\(.+\)$/.test(h.title)&&hits.some(x=>x!==h&&x.title===h.title.split(' (')[0])&&!words(h.title.split(' (')[1]).some(w=>keys.includes(w)))score-=24
     pool.push({score,s,k,t})
    }
   }
   if(!pool.length)continue
   pool.sort((a,b)=>b.score-a.score)
   const total=h.full?countTokens(src):0
-  for(const item of pool.slice(0,24)){
-   const wire=[h.url,item.s],count=countTokens(JSON.stringify(wire))
-   if(total&&count>total*.30)item.score-=20
-   if(total&&count*10<=3*total&&(!within||item.score>within.score))within={...item,chosen:h,wire,count,total}
-   if(!winner||item.score>winner.score)winner={...item,chosen:h,wire,count,total}
+  const selected=[]
+  for(const item of pool){
+   if(selected.some(x=>x.k===item.k))continue
+   selected.push(item)
+   if(selected.length===10)break
   }
+  for(const item of selected)shortlist.push({...item,chosen:h,total})
+ }
+ const finalists=shortlist.sort((a,b)=>b.score-a.score).slice(0,48)
+ const relevance=latentScores(query,finalists.map(i=>i.chosen.title+' '+i.s))
+ for(const [index,item] of finalists.entries()){
+   const {chosen:h,total}=item
+   item.score+=relevance[index]*24
+   const wire=[h.url,item.s],count=countTokens(JSON.stringify(wire))
+   if(total&&count*10>total*3)item.score-=24
+   if(total&&count*10<=total*3&&(!within||item.score>within.score))within={...item,wire,count}
+   if(!winner||item.score>winner.score)winner={...item,wire,count}
  }
  if(within&&winner&&winner.count*10>winner.total*3&&within.score>=winner.score-14)winner=within
  if(!winner)return null
@@ -463,6 +489,40 @@ function webResult(query,hits){
  const data={url:chosen.url,section:total?'Source passage':'Web excerpt',passage}
  const linked=[hits.indexOf(chosen)+1,passage]
  return {...data,title:chosen.title,slice_id:data.section,total,wire,linked,linkedCount:countTokens(JSON.stringify(linked)),count,excerpt:countTokens(passage),hits,chosen,data,full:chosen.full,basis:total?'Full page':'Unmeasured'}
+}
+
+// Local latent semantic indexing. Compute the leading singular directions of
+// the normalized term-document matrix by power iteration on its Gram matrix.
+function latentScores(query,rows){
+ const groups=['create created creating developed invented designed invented founder founded built established creator designer','write writer written wrote author novelist authored','location located lies situated stands based where','opened opening launched inaugurated launch','high height tall tallest highest','largest biggest greatest','number count quantity many','main primary chiefly mostly','cost price costs','country nation national','purpose function role','currency money tender','painted painter artist','directed director filmmaker','compose composed composer']
+ const aliases=new Map()
+ groups.forEach((s,i)=>s.split(' ').forEach(w=>aliases.set(w,'@'+i)))
+ const tokens=s=>new Set(topicTermsLSA(s).map(w=>aliases.get(w)||w))
+ function topicTermsLSA(s){return (s.toLowerCase().match(/[\p{L}\d]+/gu)||[]).filter(w=>!(/^(?:the|a|an|of|was|how|in|is|what|on|for|as|it|that|at|are|be|by|and|or|with|which|who|his|their|this|its|to|from|did|does|has|when|were)$/).test(w))}
+ const docs=[query,...rows].map(tokens),n=docs.length,df=new Map()
+ for(const d of docs)for(const t of d)df.set(t,(df.get(t)||0)+1)
+ const gram=Array.from({length:n},()=>new Float64Array(n))
+ const weights=new Map([...df].map(([w,f])=>[w,(1+Math.log((n+1)/(f+1)))**2]))
+ const norm=docs.map(d=>Math.sqrt([...d].reduce((s,w)=>s+weights.get(w),0))||1)
+ for(let i=0;i<n;i++)for(let j=0;j<=i;j++){
+  let s=0
+  for(const w of docs[i])if(docs[j].has(w))s+=weights.get(w)
+  gram[i][j]=gram[j][i]=s/(norm[i]*norm[j])
+ }
+ const dot=(x,y)=>x.reduce((a,b,i)=>a+b*y[i],0),basis=[]
+ for(let k=0;k<Math.min(8,n);k++){
+  let v=docs.map((_,i)=>Math.sin((i+1)*(k+1)*1.71)+Number(k===0))
+  for(let iter=0;iter<12;iter++){
+   v=gram.map(row=>dot(row,v))
+   for(const b of basis){const p=dot(v,b.v);v=v.map((x,i)=>x-p*b.v[i])}
+   const length=Math.sqrt(dot(v,v))||1
+   v=v.map(x=>x/length)
+  }
+  basis.push({v,lambda:dot(v,gram.map(row=>dot(row,v)))})
+ }
+ const embeddings=docs.map((_,i)=>basis.map(b=>b.v[i]*Math.sqrt(Math.max(0,b.lambda))))
+ const cosine=(a,b)=>dot(a,b)/(Math.sqrt(dot(a,a)*dot(b,b))||1)
+ return rows.map((_,i)=>.55*cosine(embeddings[0],embeddings[i+1])+.45*gram[0][i+1])
 }
 
 function oneExcerpt(query,hits){
@@ -556,7 +616,13 @@ async function wikiCandidates(query,active,seeds=[]){
  return list
 }
 async function retrieveWeb(query,active){
- const open=openSearch(query).catch(()=>[])
+ const gateway=fetch(hintHost+'/v5/search?'+new URLSearchParams({q:query}),{signal:AbortSignal.timeout(19000),credentials:'omit',referrerPolicy:'no-referrer'}).then(async response=>{
+  if(!response.ok)return []
+  const data=await response.json()
+  if(data.version!==5)return []
+  return data.hits.filter(h=>{try{const url=new URL(h.url);return url.protocol==='https:'&&!url.username&&!url.password&&(h.full||h.text)}catch{return false}}).map(h=>({...h,text:h.text||h.full.slice(0,1800)}))
+ }).catch(()=>[])
+ const open=gateway.then(rows=>rows.length?rows.filter(h=>!h.full):openSearch(query)).catch(()=>[])
  let hits=[]
  if(Date.now()>=nextDiscovery){
   try{hits=await discover(query)}catch(e){if(e.message==='Rate limit reached')nextDiscovery=Date.now()+60000}
@@ -565,7 +631,9 @@ async function retrieveWeb(query,active){
  const extra=await open
  if(!active())return null
  for(const h of extra)if(!hits.some(x=>x.url===h.url))hits.push(h)
- const references=wikiCandidates(query,active,extra).catch(()=>[])
+ const backend=await gateway
+ const documents=backend.filter(h=>h.full)
+ const references=documents.length?Promise.resolve(documents):wikiCandidates(query,active,extra).catch(()=>[])
  if(hits.length&&Date.now()>=nextDiscovery){
   put('#stage','Checking source documents…')
   const read=async h=>{
@@ -599,7 +667,7 @@ async function retrieveWeb(query,active){
  const r=webResult(query,hits)
  if(!r)return null
  if(r.full&&!r.full.includes(r.passage))throw Error('Evidence mismatch')
- r.provider=r.chosen.wiki?(r.chosen.via?'Mwmbl → Wikipedia':'Wikipedia fallback'):(r.chosen.via||'Exa')
+ r.provider=r.chosen.via==='Wikimedia'?'Wikimedia':r.chosen.wiki?(r.chosen.via?'Mwmbl → Wikipedia':'Wikipedia fallback'):(r.chosen.via||'Exa')
  const tokens=t=>new Set(t.toLowerCase().match(/[\p{L}\d]+/gu)||[])
  const asked=tokens(query+' '+r.title)
  const clues=[...new Set(r.passage.match(/\b(?:[A-Z][a-z]{3,}|[A-Z]{2,}|\d{2,})\b/g)||[])].map(w=>w.toLowerCase()).filter(w=>!asked.has(w)&&!['this','these','that','from','with','also','which','there','they','their','when','after'].includes(w))
@@ -613,7 +681,7 @@ async function retrieveWeb(query,active){
     return clues.filter(w=>words.has(w)).length>=2&&topicTerms(query).some(w=>words.has(w.toLowerCase()))
   }))domains.add(domain)
  }
- r.check=!r.full?'Excerpt only':domains.size?'Exact passage. Related terms also found on '+[...domains].join(', '):'Exact passage in one source. Confirm the claim independently'
+ r.check=(backend.length?'API v5':'Direct fallback')+' · '+(r.full?'LSA reranked':'Excerpt')+' · '+(!r.full?'Excerpt only':domains.size?'Exact passage. Related terms also found on '+[...domains].join(', '):'Exact passage in one source. Confirm the claim independently')
  r.reason='No complete page available. Check the excerpt before relying on it.'
  return r
 }
@@ -672,7 +740,7 @@ function hideHints(){
 function liveMode(){return ['internet','web'].includes($('#mode').value)}
 function updateHintLabel(){
  $('#liveLabel').hidden=!liveMode()
- $('#privacy').textContent=!liveMode()?'':liveBox.checked?'From 2 characters, prefixes go to Google via SliceSearch, with Wikipedia as backup.':'Only local suggestions. Queries are sent when you search.'
+ $('#privacy').textContent=!liveMode()?'':liveBox.checked?'From 2 characters, prefixes go to Google via SliceSearch, with Wikipedia as backup.':'Local suggestions. Searches go to SliceSearch, Wikimedia, Mwmbl, Exa and, for code, Stack Exchange.'
 }
 liveBox.onchange=()=>{try{localStorage.setItem('suggest-online',liveBox.checked?'on':'off')}catch{}hideHints();updateHintLabel()}
 function hints(){
@@ -680,7 +748,7 @@ function hints(){
  if(document.activeElement!==qbox)return
  const term=qbox.value.trim().toLowerCase(),key=version
  const mode=$('#mode').selectedOptions[0].textContent
- const recent=logItems.filter(x=>(x.mode===mode||($('#mode').value==='internet'&&['Exa','Wikipedia fallback','Mwmbl','Mwmbl → Wikipedia'].includes(x.mode)))&&!x.failed).map(x=>x.q)
+ const recent=logItems.filter(x=>(x.mode===mode||($('#mode').value==='internet'&&['Exa','Wikipedia fallback','Mwmbl','Mwmbl → Wikipedia','Wikimedia','Stack Overflow answer'].includes(x.mode)))&&!x.failed).map(x=>x.q)
  const examples=liveMode()?['Jharkhand University of Technology Ranchi','Python FastAPI documentation','What is the capital of Japan?','How does a search engine work?']:['Refund window','Maximum file size','Uploads per minute','Password reset links','Live chat']
  const filtered=arr=>arr.filter(s=>s.toLowerCase().includes(term))
  function render(remote=[],provider=''){
@@ -1149,7 +1217,7 @@ put('#copy','Copy citation');$('#copy').onclick=async()=>{await navigator.clipbo
  if(isWeb&&record&&epoch===logEpoch)logSearch(submitted,modeName,{title:'No response · no savings counted',failed:true})
  put('#notice',isWeb?(e.message==='Rate limit reached'?'Exa rate limit reached. Try again later.':'Web search unavailable. Retry or choose another mode. '+e.message):$('#mode').value==='web'?'Wikipedia unavailable. Try keyword search.':$('#mode').value==='semantic'?'Run AI-Setup.cmd to install MiniLM or try keyword search.':e.message)}finally{if(n===run)finishProgress()}}
 $('form').onsubmit=e=>{e.preventDefault();search()};$('#src').onchange=search
-function hint(){updateHintLabel();if(modeBox.value==='files')return filesHint();let mode=$('#mode').value;const net=mode==='internet';$('#src').hidden=net;$('#scope').hidden=!net;$('#q').placeholder=net?'Search the web…':'Enter a question';$('#src').disabled=mode==='web'||net;put('#hint',net?'Mwmbl + Exa + Wikipedia · Evidence ranking v4':mode==='web'?'Search sends your query to Wikipedia':mode==='semantic'?'Local model · newest 256 passages':'Search indexed documents')}
+function hint(){updateHintLabel();if(modeBox.value==='files')return filesHint();let mode=$('#mode').value;const net=mode==='internet';$('#src').hidden=net;$('#scope').hidden=!net;$('#q').placeholder=net?'Search the web…':'Enter a question';$('#src').disabled=mode==='web'||net;put('#hint',net?'SliceSearch API · Semantic ranking v5':mode==='web'?'Search sends your query to Wikipedia':mode==='semantic'?'Local model · newest 256 passages':'Search indexed documents')}
 $('#mode').onchange=()=>{run++;hint();$('#cards').style.display='none';put('#notice','')}
 for(let q of ['Uploads per minute','Refund window','Password reset links']){let b=document.createElement('button');b.textContent=q;b.onclick=()=>{$('#mode').value='search';hint();$('#src').value='';$('#q').value=q;search()};$('#chips').append(b)}
 $('#add').onclick=async()=>{try{let url=await api('/index',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:$('#name').value.trim(),text:$('#body').value.trim()})});await sources(url);$('#mode').value='search';hint();$('#modal').close();$('#q').value='';$('#q').placeholder='Search your document';$('#q').focus();run++;$('#cards').style.display='none';put('#notice','Document indexed. Enter a question.')}catch(e){alert(e.message)}}
