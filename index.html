@@ -268,7 +268,7 @@ function webResult(query,hits){
   const unique=new Set(words(h.title+' '+h.text.slice(0,1100)))
   for(const w of unique)if(!stop.has(w)&&!keys.includes(w))freq.set(w,(freq.get(w)||0)+1)
  }
- let winner=null
+ let winner=null,within=null
  for(const [pos,h] of hits.entries()){
   const src=h.full||h.text
   if(!src||hits.some(x=>x.full)&&!h.full)continue
@@ -379,6 +379,30 @@ function webResult(query,hits){
     if(!s.includes('?')&&decisive.test(s))score+=1.5
     if(h.wiki&&titleCover===0&&cover<2)score-=8
     if(h.full&&h.full.length<400)score-=5
+    if(h.focused){
+     score+=4
+     if(k<3)score+=10
+    }
+    if(k===0&&titleCover&&/\b(?:is|was|are|were)\b/i.test(s))score+=5
+    if(/\bfirst\b/.test(q)&&/\b(?:first|originally|inaugural|debut)\b/i.test(s))score+=7
+    if(q.includes('currency')&&/\bcurrency (?:of|used)|official currency|legal tender|currency is|monetary unit/i.test(s))score+=15
+    if(q.includes('capital')&&/\bcapital (?:city|of|is)|\b(?:its|the|state|national) capital\b/i.test(s))score+=13
+    if(/\b(?:unit|si)\b/.test(q)&&/\b(?:SI|international system|unit of|measured in|unit is)\b/i.test(s))score+=9
+    if(q.includes('how many')&&/\b(?:there are|consists? of|made up of|is equal to|contains?|comprises?|made of|has|with)\s+(?:a total of |about |exactly |approximately )?(?:[\d,]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|twenty|thirty|forty|fifty|sixty|hundred)/i.test(s))score+=6
+    if(/\b(?:chemical symbol|atomic number)\b/.test(q)&&/\b(?:chemical element|atomic number|symbol)\b/i.test(s)&&/\b[A-Z][a-z]?\b/.test(s))score+=8
+    if(h.focused){
+     const special=words(s)
+     if(/\b(?:currency|capital|headquarters|population|height|symbol|formula|length|unit|largest|highest|smallest|longest|oldest|invented|sides|founded|established|opened|released|launched|created|written)\b/.test(q)){
+      const rel=uniqueAnchors.filter(w=>!title.has(w)&&special.includes(w))
+      if(rel.length)score+=9
+     }
+     if(q.includes('capital')&&bag.has('capital'))score+=21
+     if(q.includes('currency')&&/\bcurrency\b/i.test(s))score+=20
+    }
+    if(q.includes('capital')&&/^capital (?:university|college|district|city development)/i.test(h.title))score-=25
+    if(/^(?:list of|glossary of)/i.test(h.title)&&!q.includes('list')&&src.length<1500)score-=15
+    if(/\b(?:first|last|founded|established|created|built|launched|released|opened)\b/.test(q)&&/\b(?:founded|established|created|built|launched|released|opened|introduced|started|first|formed)\b/i.test(s)&&/\b\d{4}\b/.test(s))score+=7
+    if(q.includes('how many')&&/\b(?:number|players|points|teams|sides|degrees)\b/i.test(s)&&/\b(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|sixteen)\b/i.test(s))score+=5
     pool.push({score,s,k,t})
    }
   }
@@ -388,9 +412,11 @@ function webResult(query,hits){
   for(const item of pool.slice(0,24)){
    const wire=[h.url,item.s],count=countTokens(JSON.stringify(wire))
    if(total&&count>total*.30)item.score-=20
+   if(total&&count*10<=3*total&&(!within||item.score>within.score))within={...item,chosen:h,wire,count,total}
    if(!winner||item.score>winner.score)winner={...item,chosen:h,wire,count,total}
   }
  }
+ if(within&&winner&&winner.count*10>winner.total*3&&within.score>=winner.score-8)winner=within
  if(!winner)return null
  const {chosen,total}=winner
  let {wire,count,s:passage}=winner
@@ -444,33 +470,58 @@ function oneExcerpt(query,hits){
  const wire=[chosen.url,passage],linked=[hits.indexOf(chosen)+1,passage]
  return {...data,title:chosen.title,slice_id:'Web excerpt',total:0,wire,linked,linkedCount:countTokens(JSON.stringify(linked)),count:countTokens(JSON.stringify(wire)),excerpt:countTokens(data.passage),hits,chosen,data}
 }
+let nextDiscovery=0
 function topicTerms(query){
  const omit=new Set('a an the in for to of on at is are was were will would has have had did does do what which where when why how who whom with this that our your my it from into by can i you he they their we its as many much number long far tall old known called use used named usually normally typically generally commonly standard name first last official current main full mean means meaning stand stands form give tell me find please show get need about located country city year'.split(' '))
  return [...new Set((query.match(/[\p{L}\d]+(?:[.\-][\p{L}\d]+)*/gu)||[]).filter(t=>!omit.has(t.toLowerCase())))].slice(0,10)
 }
 async function wikiCandidates(query,active){
- const terms=topicTerms(query)
- const compact=terms.join(' ')||query
- const proper=terms.filter(t=>/^[A-Z0-9]/.test(t))
- const focus=proper.length?proper.join(' '):terms.filter(w=>!/^(?:default|symbol|capital|currency|population|language|headquarters|height|port|planet|code|invented|wrote|created|founded|built|published|released|discovered|born|won|unit|si|chemical|atomic)$/i.test(w)).join(' ')
- const list=[]
- for(const term of [...new Set([compact,focus])]){
-  if(!active()||!term||list.length>=3)break
-  const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:term,gsrlimit:3,prop:'extracts',exlimit:3,explaintext:1,format:'json',origin:'*'})
-  const resp=await fetch('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(14500),credentials:'omit',referrerPolicy:'no-referrer'})
-  if(!resp.ok)break
-  const pages=Object.values((await resp.json()).query?.pages||{}).sort((a,b)=>a.index-b.index)
-  for(const p of pages){
-   if(!p.extract?.trim()||list.some(x=>x.title===p.title)||/may refer to:\s*\n/i.test(p.extract.slice(0,230)))continue
-   list.push({title:p.title,url:'https://en.wikipedia.org/wiki/'+encodeURIComponent(p.title.replaceAll(' ','_')),text:p.extract.slice(0,2200),full:p.extract,wiki:true})
-  }
-  if(list.length&&terms.some(t=>t.length>=3&&list[0].title.toLowerCase().includes(t.toLowerCase())))break
+ const terms=topicTerms(query),compact=terms.join(' ')||query
+ const proper=terms.filter(t=>/^[A-Z0-9]/.test(t)&&t!=='SI')
+ const clean=terms.filter(w=>!/^(?:default|symbol|element|capital|currency|population|language|headquarters|height|port|planet|code|invented|wrote|created|founded|built|published|released|discovered|born|won|unit|si|chemical|atomic|world|did|modern|ancient|home|famous|near|worth|play|played|sport|normally|usually|largest|shortest|smallest|oldest|movie|film|called|book|novel|traditional|ingredient|color|type|kind|made|city|people|typical|travel|tourists|need|visit|based)$/i.test(w))
+ const focus=(proper.length?proper:clean).join(' ')
+ const titles=new Map()
+ const norm=s=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[^\p{L}\d]+/gu,' ').trim()
+ const key=norm(focus),wanted=norm(compact).split(' ')
+ async function request(args){
+  const params=new URLSearchParams({action:'query',...args,format:'json',origin:'*'})
+  const resp=await fetch('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(12000),credentials:'omit',referrerPolicy:'no-referrer'})
+  if(!resp.ok)throw Error("Reference service unavailable")
+  return (await resp.json()).query||{}
  }
- return list.slice(0,3)
+ const candidates=await request({list:'search',srsearch:compact,srlimit:8})
+ for(const [index,hit] of (candidates.search||[]).entries()){
+  const title=norm(hit.title),body=norm(hit.snippet.replace(/<[^>]+>/g,' '))
+  const coverage=wanted.filter(w=>title.split(' ').includes(w)).length
+  let score=5/(index+1)+coverage*3+wanted.filter(w=>body.includes(w)).length
+  if(key&&title.includes(key))score+=7
+  if(terms.length&&/\b(?:list of|glossary of|history of|outline of)\b/.test(title)&&!query.toLowerCase().includes('list'))score-=3
+  if(/\b(?:first|invented|created|founded)\b/i.test(query)&&/^\d{4} /.test(title)&&!query.includes(title.slice(0,4)))score-=7
+  if(/\b(?:how many|when|year|how long)\b/i.test(query)&&/\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b/.test(body))score+=2
+  titles.set(hit.title,{title:hit.title,score})
+ }
+ if(focus&&focus.length<90&&focus.split(' ').length<=6&&!/[|#]/.test(focus)){
+  const direct=focus[0].toUpperCase()+focus.slice(1)
+  titles.set(direct,{title:direct,score:100})
+ }
+ const ranked=[...titles.values()].sort((a,b)=>b.score-a.score)
+ const list=[]
+ for(const row of ranked.slice(0,5)){
+  if(!active()||list.length>=3)break
+  if(list.some(h=>norm(h.title)===norm(row.title)))continue
+  const data=await request({titles:row.title,redirects:1,prop:'extracts',explaintext:1})
+  const item=Object.values(data.pages||{})[0]
+  if(!item?.extract?.trim()||list.some(h=>h.title===item.title)||/may refer to:|may also refer to:/i.test(item.extract.slice(0,170)))continue
+  list.push({title:item.title,url:'https://en.wikipedia.org/wiki/'+encodeURIComponent(item.title.replaceAll(' ','_')),text:item.extract.slice(0,1800),full:item.extract,wiki:true,focused:row.score===100||norm(item.title)===key})
+  if(list.length===1&&row.score===100&&item.extract.length>1600&&wanted.length===key.split(' ').length)break
+ }
+ return list
 }
 async function retrieveWeb(query,active){
  let hits=[]
- try{hits=await discover(query)}catch{}
+ if(Date.now()>=nextDiscovery){
+  try{hits=await discover(query)}catch(e){if(e.message==='Rate limit reached')nextDiscovery=Date.now()+60000}
+ }
  if(!active())return null
  if(hits.length){
   put('#stage','Checking source documents…')
@@ -1039,7 +1090,7 @@ put('#copy','Copy citation');$('#copy').onclick=async()=>{await navigator.clipbo
  if(isWeb&&record&&epoch===logEpoch)logSearch(submitted,modeName,{title:'No response · no savings counted',failed:true})
  put('#notice',isWeb?(e.message==='Rate limit reached'?'Exa rate limit reached. Try again later.':'Web search unavailable. Retry or choose another mode. '+e.message):$('#mode').value==='web'?'Wikipedia unavailable. Try keyword search.':$('#mode').value==='semantic'?'Run AI-Setup.cmd to install MiniLM or try keyword search.':e.message)}finally{if(n===run)finishProgress()}}
 $('form').onsubmit=e=>{e.preventDefault();search()};$('#src').onchange=search
-function hint(){updateHintLabel();if(modeBox.value==='files')return filesHint();let mode=$('#mode').value;const net=mode==='internet';$('#src').hidden=net;$('#scope').hidden=!net;$('#q').placeholder=net?'Search the web…':'Enter a question';$('#src').disabled=mode==='web'||net;put('#hint',net?'Exa + Wikipedia · Evidence ranking v2':mode==='web'?'Search sends your query to Wikipedia':mode==='semantic'?'Local model · newest 256 passages':'Search indexed documents')}
+function hint(){updateHintLabel();if(modeBox.value==='files')return filesHint();let mode=$('#mode').value;const net=mode==='internet';$('#src').hidden=net;$('#scope').hidden=!net;$('#q').placeholder=net?'Search the web…':'Enter a question';$('#src').disabled=mode==='web'||net;put('#hint',net?'Exa + Wikipedia · Evidence ranking v3':mode==='web'?'Search sends your query to Wikipedia':mode==='semantic'?'Local model · newest 256 passages':'Search indexed documents')}
 $('#mode').onchange=()=>{run++;hint();$('#cards').style.display='none';put('#notice','')}
 for(let q of ['Uploads per minute','Refund window','Password reset links']){let b=document.createElement('button');b.textContent=q;b.onclick=()=>{$('#mode').value='search';hint();$('#src').value='';$('#q').value=q;search()};$('#chips').append(b)}
 $('#add').onclick=async()=>{try{let url=await api('/index',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:$('#name').value.trim(),text:$('#body').value.trim()})});await sources(url);$('#mode').value='search';hint();$('#modal').close();$('#q').value='';$('#q').placeholder='Search your document';$('#q').focus();run++;$('#cards').style.display='none';put('#notice','Document indexed. Enter a question.')}catch(e){alert(e.message)}}
