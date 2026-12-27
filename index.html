@@ -135,7 +135,7 @@ body.dragging main{outline:2px dashed var(--lime);outline-offset:6px}
 <div class=row>Passage + citation <span id=count></span></div><progress id=bar max=1></progress><br><small id=alt></small><small id=note></small></aside></section>
 <div id="history" tabindex="-1"><div class=row><h2>Search history</h2><button type=button id=clearLog>Clear history</button></div>
 <div hidden id=wipePrompt><div class=row style="border:1px solid var(--lime);padding:14px"><span>Delete all searches saved in this browser?</span><div class=row><button type=button id=cancelWipe>Cancel</button><button type=button class=primary id=wipe>Delete all</button></div></div></div><small id=wipeStatus role=status></small>
-<p id=logInfo></p><div id=entries></div><p><small id=storageNote>Last 100 searches in this browser. Web savings compare the cited page’s complete extracted text with one cited passage. Only verified full-page comparisons count toward the total. Older excerpt records remain separate. Discovery and inspection costs are excluded.</small></p><a href="#q">↑ Back to search</a></div><footer><small>Browser demo · Wikipedia excerpts by Wikipedia contributors (<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>) · Atlas and Beacon are fictional examples. Results may be irrelevant. Check the source before relying on a passage.</small></footer>
+<p id=logInfo></p><div id=entries></div><p><small id=storageNote>Last 100 searches in this browser. Web savings compare the cited page’s provider-supplied text with one cited passage. Only verified full-page comparisons count toward the total. Older excerpt records remain separate. Discovery and inspection costs are excluded.</small></p><a href="#q">↑ Back to search</a></div><footer><small>Browser demo · Wikipedia excerpts by Wikipedia contributors (<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>) · Atlas and Beacon are fictional examples. Results may be irrelevant. Check the source before relying on a passage.</small></footer>
 <dialog id=modal><h2>Index a document</h2><input id=name placeholder="Document title" maxlength=100><textarea rows=9 id=body placeholder="Paste text here. Use # for headings." maxlength=300000></textarea><p><small>Stored only in this tab until reload.</small></p><div class=row><button onclick="$('#modal').close()">Cancel</button><button class=primary id=add>Add to index</button></div></dialog></main>
 <script src="token.js"></script><script src="browser.js"></script><script>
 const $=s=>document.querySelector(s),put=(s,v)=>$(s).textContent=v
@@ -243,6 +243,21 @@ function webResult(query,hits){
  const acronym=query.match(/\b[A-Z]{2,}\b/)?.[0]
  const element=/\b(?:chemical symbol|atomic number)\b/.test(q)?q.split(' ').at(-1):null
  const expected=types.find(([type])=>type.test(q))?.[1]
+ const anchors=topicTerms(query).flatMap(words)
+ const uniqueAnchors=[...new Set(anchors)]
+ const intent=[
+ [/\b(?:how many|how much|how far|how long|how high|how tall|how old|distance|population|temperature|size|weight|length|capacity|height|cost|number|port|minutes|degrees|litres|hours|km|meters|price|per cent|percentage)\b/,/\d|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|twenty|hundred|million)\b/i],
+ [/\b(?:year|when|date)\b/,/\b\d{3,4}\b/],
+ [/\b(?:shortcut|keyboard|key combination)\b/,/\b(?:ctrl|control|command|shift|win|alt|option|windows key)\b|⌘/i],
+ [/\b(?:currency|money)\b/,/currency|legal tender|monetary unit|banknotes/i],
+ [/\b(?:capital)\b/,/\bcapital\b/i],
+ [/\b(?:who|author|composer)\b/,/\b[A-Z][\p{L}.'’-]+ (?:[a-z]{2,3} )?[A-Z][\p{L}.'’-]+/u],
+ [/\b(?:country|where|city|located|headquarters)\b/,/\b(?:located|situated|headquartered|based|lies|capital|in|of|from|near)\b.{0,55}\b[A-Z][\p{L}]+/u],
+ [/\b(?:unit|si)\b/,/\b(?:unit|measured in|symbol|SI)\b/i],
+ [/\b(?:formula|equation)\b/,/=|formula|\b[A-Z][A-Za-z]*\d/i],
+ [/\b(?:stand for|full form|abbreviation|acronym)\b/,/stands for|short for|abbreviation|acronym|\([A-Z]{2,}\)/i]
+ ].filter(([test])=>test.test(q))
+ const decisive=/\b(?:is|was|are|were|by|has|have|at|equals|means|contains|consists|located|city|born|founded|opened|made|serves|based|invented|created|became|stands)\b/i
  const freq=new Map(),strong=new Map()
  for(const h of hits){
   for(const w of new Set(words(h.title+' '+h.text.slice(0,370)))){
@@ -350,6 +365,20 @@ function webResult(query,hits){
     if(s.length<32)score-=1
     if(/\?|\.{3}|…|https?:|cookie|subscribe|sign in|javascript|privacy policy|all rights reserved|quiz|advertisement/i.test(s))score-=4
     if(/\b(?:not|incorrect|false)\b/i.test(s))score-=1
+    const grounding=uniqueAnchors.filter(w=>bag.has(w)||title.has(w)).length
+    score+=grounding*3+uniqueAnchors.filter(w=>bag.has(w)&&title.has(w)).length*1.7
+    if(uniqueAnchors.length&&grounding===0)continue
+    if(uniqueAnchors.length>1&&grounding*2<uniqueAnchors.length)score-=10
+    if(k<4&&decisive.test(s))score+=4/(1+k*.4)
+    for(const [,pattern] of intent)score+=pattern.test(s)?5:-7
+    if(q.includes('port')&&/\bport\s*(?:number|is|:|=)?\s*\d{2,5}\b/i.test(s))score+=15
+    if(/\b(?:largest|oldest|first|highest|longest|fastest|smallest|most|deepest|biggest|tallest|capital)\b/.test(q)&&words(s).some(w=>q.split(' ').includes(w)&&/^(?:largest|oldest|first|highest|longest|fastest|smallest|most|deepest|biggest|tallest|capital)$/.test(w)))score+=6
+    if(/\b(?:who|when|year)\b/.test(q)&&/\b(?:invented|established|constructed|founded|released|introduced|discovered|published|opened|created|launched|started|formed|born|won|written)\b/i.test(s))score+=6
+    if(q.includes('how many')&&/\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+\w+/i.test(s))score+=4
+    if(/^(?:https?:|#+\s*https?:)|(?:enable cookies|sign up|terms of use|cookie settings|all rights reserved|advertisement|click here|sign in to)/i.test(s))score-=15
+    if(!s.includes('?')&&decisive.test(s))score+=1.5
+    if(h.wiki&&titleCover===0&&cover<2)score-=8
+    if(h.full&&h.full.length<400)score-=5
     pool.push({score,s,k,t})
    }
   }
@@ -358,11 +387,11 @@ function webResult(query,hits){
   const total=h.full?countTokens(src):0
   for(const item of pool.slice(0,24)){
    const wire=[h.url,item.s],count=countTokens(JSON.stringify(wire))
-   if(total&&count>total*.30)item.score-=5
+   if(total&&count>total*.30)item.score-=20
    if(!winner||item.score>winner.score)winner={...item,chosen:h,wire,count,total}
   }
  }
- if(!winner)return oneExcerpt(query,hits)
+ if(!winner)return null
  const {chosen,total}=winner
  let {wire,count,s:passage}=winner
  if(total){
@@ -415,30 +444,66 @@ function oneExcerpt(query,hits){
  const wire=[chosen.url,passage],linked=[hits.indexOf(chosen)+1,passage]
  return {...data,title:chosen.title,slice_id:'Web excerpt',total:0,wire,linked,linkedCount:countTokens(JSON.stringify(linked)),count:countTokens(JSON.stringify(wire)),excerpt:countTokens(data.passage),hits,chosen,data}
 }
-async function retrieveWeb(query,active){
- let hits,provider='Exa'
- try{hits=await discover(query)}catch(e){
-  if(!active())return null
-  provider='Wikipedia fallback';put('#stage','Looking up Wikipedia…')
-  const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:query,gsrlimit:3,prop:'extracts',exlimit:3,explaintext:1,format:'json',origin:'*'})
-  const resp=await fetch('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(16000),credentials:'omit',referrerPolicy:'no-referrer'})
-  if(!resp.ok)throw Error('Web providers unavailable')
-  const parsed=await resp.json()
-  hits=Object.values(parsed.query?.pages||{}).filter(p=>p.extract?.trim()).sort((a,b)=>a.index-b.index).map(p=>({title:p.title,url:'https://en.wikipedia.org/wiki/'+encodeURIComponent(p.title.replaceAll(' ','_')),text:p.extract.slice(0,1600),full:p.extract}))
+function topicTerms(query){
+ const omit=new Set('a an the in for to of on at is are was were will would has have had did does do what which where when why how who whom with this that our your my it from into by can i you he they their we its as many much number long far tall old known called use used named usually normally typically generally commonly standard name first last official current main full mean means meaning stand stands form give tell me find please show get need about located country city year'.split(' '))
+ return [...new Set((query.match(/[\p{L}\d]+(?:[.\-][\p{L}\d]+)*/gu)||[]).filter(t=>!omit.has(t.toLowerCase())))].slice(0,10)
+}
+async function wikiCandidates(query,active){
+ const terms=topicTerms(query)
+ const compact=terms.join(' ')||query
+ const proper=terms.filter(t=>/^[A-Z0-9]/.test(t))
+ const focus=proper.length?proper.join(' '):terms.filter(w=>!/^(?:default|symbol|capital|currency|population|language|headquarters|height|port|planet|code|invented|wrote|created|founded|built|published|released|discovered|born|won|unit|si|chemical|atomic)$/i.test(w)).join(' ')
+ const list=[]
+ for(const term of [...new Set([compact,focus])]){
+  if(!active()||!term||list.length>=3)break
+  const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:term,gsrlimit:3,prop:'extracts',exlimit:3,explaintext:1,format:'json',origin:'*'})
+  const resp=await fetch('https://en.wikipedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(14500),credentials:'omit',referrerPolicy:'no-referrer'})
+  if(!resp.ok)break
+  const pages=Object.values((await resp.json()).query?.pages||{}).sort((a,b)=>a.index-b.index)
+  for(const p of pages){
+   if(!p.extract?.trim()||list.some(x=>x.title===p.title)||/may refer to:\s*\n/i.test(p.extract.slice(0,230)))continue
+   list.push({title:p.title,url:'https://en.wikipedia.org/wiki/'+encodeURIComponent(p.title.replaceAll(' ','_')),text:p.extract.slice(0,2200),full:p.extract,wiki:true})
+  }
+  if(list.length&&terms.some(t=>t.length>=3&&list[0].title.toLowerCase().includes(t.toLowerCase())))break
  }
- if(!hits.length||!active())return null
- if(provider==='Exa'){
-  put('#stage','Reading sources and comparing passages…')
-  await Promise.all(hits.slice(0,3).map(async h=>{
-   try{h.full=await fullText(h.url,active)}catch{}
-  }))
-  for(const h of hits.slice(3,5)){if(!active()||hits.some(x=>x.full))break;try{h.full=await fullText(h.url,active)}catch{}}
+ return list.slice(0,3)
+}
+async function retrieveWeb(query,active){
+ let hits=[]
+ try{hits=await discover(query)}catch{}
+ if(!active())return null
+ if(hits.length){
+  put('#stage','Checking source documents…')
+  const read=async h=>{
+   try{
+    const body=await fullText(h.url,active)
+    if(!/^(?:404 |access denied|just a moment|page not found|please enable javascript)/i.test(body.trim())&&!/^https?:\/\/\S+$/.test(body.trim()))h.full=body
+   }catch{}
+  }
+  await Promise.all(hits.slice(0,2).map(read))
+  if(active()&&!hits.some(h=>h.full?.length>900)&&hits[2])await read(hits[2])
  }
  if(!active())return null
- put('#stage','Comparing evidence…');await new Promise(resolve=>setTimeout(resolve,0));if(!active())return null
+ const needsBackup=!hits.some(h=>h.full?.length>1200)||hits.filter(h=>h.full).length<2
+ if(needsBackup){
+  put('#stage','Checking reference articles…')
+  try{
+   const articles=await wikiCandidates(query,active)
+   for(const h of articles){
+    const existing=hits.find(x=>x.url===h.url)
+    if(existing&&!existing.full)Object.assign(existing,h)
+    else if(!existing)hits.push(h)
+   }
+  }catch{}
+ }
+ if(!active())return null
+ if(!hits.length)throw Error('No web sources available. Please retry later.')
+ put('#stage','Ranking passages and checking the token budget…')
+ await new Promise(resolve=>setTimeout(resolve,0))
+ if(!active())return null
  const r=webResult(query,hits)
  if(!r)return null
- r.provider=provider
+ r.provider=r.chosen.wiki?'Wikipedia fallback':'Exa'
  r.reason='No complete page available. Check the excerpt before relying on it.'
  return r
 }
@@ -949,7 +1014,7 @@ let data=r.data||await api('/open?'+new URLSearchParams({url:r.url,slice_id:r.sl
 if(n!==run)return
 $('#webList').replaceChildren()
  if(r.hits&&!attached)listWeb(r)
- put('#baseline',attached?'Attachment text':r.basis==='Full page'?'Full page text':r.hits?'Full page unavailable':'Indexed text')
+ put('#baseline',attached?'Attachment text':r.basis==='Full page'?'Source text':r.hits?'Full page unavailable':'Indexed text')
  put('#orig',attached?'View attachment text':r.full?'View full page text':r.hits?'View selected excerpt':'View original text')
  put('#notice',attached?'Local attachment · '+r.title:r.hits?r.provider+' · '+r.hits.length+' results · '+r.hits.filter(h=>h.full).length+' full texts available. Check the highlighted evidence.':r.similarity?'MiniLM similarity '+r.similarity.toFixed(2)+' · Check the passage for relevance.':r.url.startsWith('https://en.wikipedia.org/')?'Wikipedia introduction · choose other indexed articles from the menu.':'')
 $('#link').hidden=!/^https?:\/\//.test(r.url);if(!$('#link').hidden)$('#link').href=r.url
@@ -967,14 +1032,14 @@ let gain=!r.total?0:100*(1-r.count/r.total)
 put('#pct',r.total?gain.toFixed(1)+'%':'—');put('#goal',!r.total?'Unmeasured · no savings counted':gain>=70?'70% threshold met · check answer accuracy':'Below the 70% savings target')
 put('#total',r.total||'—');document.querySelectorAll('aside progress').forEach(el=>el.hidden=!r.total);put('#count',r.count);$('#bar').value=r.total?Math.min(1,r.count/r.total):0
 put('#alt',!attached&&r.full&&r.wire?'With an existing source list, the numbered citation and exact passage use '+r.linkedCount+' tokens ('+(100*(1-r.linkedCount/r.total)).toFixed(1)+'% saved).':'')
-put('#note',attached?'Counts filename, extracted text and notes. Media bytes are excluded.':!r.total?'Full page could not be verified. '+r.reason:r.full?'cl100k_base · Complete extracted text of the cited page versus the JSON response with URL and passage. Verbatim match confirmed. Search and fetch costs excluded.':r.excerpt+' tokens in the passage alone. Savings compare the original text with the compact citation JSON using cl100k_base. Search and outline calls are excluded.')
+put('#note',attached?'Counts filename, extracted text and notes. Media bytes are excluded.':!r.total?'Full page could not be verified. '+r.reason:r.full?'cl100k_base · Provider-supplied text of the cited page versus the JSON response with URL and passage. Verbatim match confirmed. Search and fetch costs excluded.':r.excerpt+' tokens in the passage alone. Savings compare the original text with the compact citation JSON using cl100k_base. Search and outline calls are excluded.')
 $('#doc').open=false;put('#full','');$('#doc').ontoggle=async()=>{if($('#doc').open){let text=r.full|| (r.hits?r.chosen.text:docs.get(r.url).text);if(n!==run)return;let i=text.indexOf(data.passage),m=document.createElement('mark');m.textContent=data.passage;$('#full').replaceChildren(text.slice(0,i),m,text.slice(i+data.passage.length));$('#full').scrollTop=m.offsetTop-$('#full').offsetTop-50}}
 put('#copy','Copy citation');$('#copy').onclick=async()=>{await navigator.clipboard.writeText(data.passage+' — '+r.title+', '+r.section+' ('+r.url+' #'+r.slice_id+')');put('#copy','Copied')}
 }catch(e){if(n!==run)return
  if(isWeb&&record&&epoch===logEpoch)logSearch(submitted,modeName,{title:'No response · no savings counted',failed:true})
  put('#notice',isWeb?(e.message==='Rate limit reached'?'Exa rate limit reached. Try again later.':'Web search unavailable. Retry or choose another mode. '+e.message):$('#mode').value==='web'?'Wikipedia unavailable. Try keyword search.':$('#mode').value==='semantic'?'Run AI-Setup.cmd to install MiniLM or try keyword search.':e.message)}finally{if(n===run)finishProgress()}}
 $('form').onsubmit=e=>{e.preventDefault();search()};$('#src').onchange=search
-function hint(){updateHintLabel();if(modeBox.value==='files')return filesHint();let mode=$('#mode').value;const net=mode==='internet';$('#src').hidden=net;$('#scope').hidden=!net;$('#q').placeholder=net?'Search the web…':'Enter a question';$('#src').disabled=mode==='web'||net;put('#hint',net?'Exa · Wikipedia backup if unavailable':mode==='web'?'Search sends your query to Wikipedia':mode==='semantic'?'Local model · newest 256 passages':'Search indexed documents')}
+function hint(){updateHintLabel();if(modeBox.value==='files')return filesHint();let mode=$('#mode').value;const net=mode==='internet';$('#src').hidden=net;$('#scope').hidden=!net;$('#q').placeholder=net?'Search the web…':'Enter a question';$('#src').disabled=mode==='web'||net;put('#hint',net?'Exa + Wikipedia · Evidence ranking v2':mode==='web'?'Search sends your query to Wikipedia':mode==='semantic'?'Local model · newest 256 passages':'Search indexed documents')}
 $('#mode').onchange=()=>{run++;hint();$('#cards').style.display='none';put('#notice','')}
 for(let q of ['Uploads per minute','Refund window','Password reset links']){let b=document.createElement('button');b.textContent=q;b.onclick=()=>{$('#mode').value='search';hint();$('#src').value='';$('#q').value=q;search()};$('#chips').append(b)}
 $('#add').onclick=async()=>{try{let url=await api('/index',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:$('#name').value.trim(),text:$('#body').value.trim()})});await sources(url);$('#mode').value='search';hint();$('#modal').close();$('#q').value='';$('#q').placeholder='Search your document';$('#q').focus();run++;$('#cards').style.display='none';put('#notice','Document indexed. Enter a question.')}catch(e){alert(e.message)}}
